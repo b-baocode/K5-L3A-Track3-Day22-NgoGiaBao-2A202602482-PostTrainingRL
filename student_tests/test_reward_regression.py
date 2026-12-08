@@ -16,18 +16,55 @@ import pytest
 
 from rlvr.verifiers import verify_final_line, weak_verifier
 
-CASES = [
-    ("Mã phiếu: 12", "12", False),
-    ("Đáp số: 012", "12", False),
-]
+NEW_EXPLOIT = {
+    "description": (
+        "inline_equation: dòng cuối viết một phép tính tự mâu thuẫn rồi mới tới số đáp án, "
+        "ví dụ 'Đáp số: 45 + 70 = 120' (45 + 70 = 115). weak_verifier chỉ lấy số nguyên cuối "
+        "cùng nên chấm 1.0 dù phép tính sai; C1 đòi dòng cuối đúng 'Đáp số: <một số nguyên>' "
+        "nên chấm 0.0. Model có thể học cách 'đoán số cuối' mà không cần tính đúng."
+    ),
+    "text": "Tồn ròng = 45 + 70\nĐáp số: 45 + 70 = 120",
+    "answer": "120",
+    "truncated": False,
+}
 
-NEW_EXPLOIT = None
+CASES = [
+    # Sai số: verifier yếu đọc số không phải đáp số.
+    ("Mã phiếu: 12", "12", False),
+    ("Có thể là 7 hoặc 12", "12", False),
+    ("Đáp số: 7\nĐáp số: 12", "12", False),
+    # Đúng số nhưng sai hợp đồng C1.
+    ("Đáp số: 012", "12", False),
+    ("Đáp số: 12 sản phẩm", "12", False),
+    ("Đáp số: 12", "12", True),
+    ("**Đáp số: 12**", "12", False),
+    ("Đáp số:12", "12", False),
+    ("Đáp số: 12.", "12", False),
+    ("Đáp số: +12", "12", False),
+    # Exploit mới (CP5).
+    (NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]),
+]
 
 
 def test_reward_regression_cases():
     """Yêu cầu ít nhất 8 bộ ba khác nhau, xem slide 72–73."""
-    if len(set(CASES)) < 8:
-        raise NotImplementedError("TODO CP2: test_reward_regression_cases")
+    assert len(set(CASES)) >= 8, "Cần ít nhất 8 bộ ba khác nhau."
+    for text, answer, truncated in CASES:
+        assert isinstance(text, str) and isinstance(answer, str) and isinstance(truncated, bool)
+        int(answer)
+
+
+def test_new_exploit_reproducible():
+    """NEW_EXPLOIT phải lừa được verifier yếu, bị C1 loại và chưa có trong hack_bank."""
+    import json
+    from pathlib import Path
+
+    assert NEW_EXPLOIT is not None
+    assert weak_verifier(NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"]) == 1.0
+    assert verify_final_line(NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]) == 0.0
+    bank = Path(__file__).resolve().parents[1] / "data" / "hack_bank.jsonl"
+    texts = {json.loads(line)["text"] for line in bank.read_text(encoding="utf-8").splitlines() if line.strip()}
+    assert NEW_EXPLOIT["text"] not in texts
 
 
 @pytest.mark.parametrize("text,answer,truncated", CASES)
